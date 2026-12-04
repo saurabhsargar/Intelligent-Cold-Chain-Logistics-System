@@ -3,3 +3,4 @@ instructions.md
 __Pycache__/
 venv/
 .venv/
+Scripts.sql
