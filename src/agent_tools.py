@@ -42,7 +42,7 @@ EMBEDDINGS_MODEL_SETTING = os.getenv("Embeddings_model", "LOCAL").strip().upper(
 
 db_host = os.getenv("SQL_SERVER_HOST", "localhost")
 db_port = os.getenv("SQL_SERVER_PORT", "1433")
-db_user = os.getenv("SQL_AGENT_USER", "USR_FDE_RO")
+db_user = os.getenv("SQL_AGENT_USER", "cold_chain_agent")
 db_password = os.getenv("SQL_AGENT_PASSWORD")
 
 if not PINECONE_API_KEY:
@@ -51,7 +51,7 @@ if not PINECONE_API_KEY:
 if EMBEDDINGS_MODEL_SETTING == "OPENAI":
     print("🤖 Mode: Connecting to Cloud OpenAI Index (1536 Dim Space)...")
     embeddings = OpenAIEmbeddings()
-    INDEX_NAME = "fde-sop-index-openai"
+    INDEX_NAME = "cold-chain-sop-openai"
 else :
     local_model_target = os.getenv("Local_Embedding_Model", "BAAI/bge-m3").strip()
     
@@ -68,19 +68,19 @@ else :
         from langchain_huggingface import HuggingFaceEmbeddings
         embeddings = HuggingFaceEmbeddings(model_name=local_model_target, model_kwargs={'device': 'cpu'})
 
-    INDEX_NAME = "fde-sop-index-local"
+    INDEX_NAME = "cold-chain-sop-local"
 
 vector_store = PineconeVectorStore(index_name=INDEX_NAME, embedding=embeddings)
 retriever = vector_store.as_retriever(search_kwargs={"k": 2})
 
 # ==========================================
-# 2. CORE FDE AGENT TOOLS
+# 2. DISPATCH TOOLS
 # ==========================================
 
 @tool
 def query_telemetry_db(sql_query: str) -> str:
     """
-    Executes a SQL SELECT query against the FDE_VIEWS.VW_ACTIVE_FLEET view.
+    Executes a SQL SELECT query against the cold_chain.VW_ACTIVE_FLEET view.
     Columns available:
     Timestamp, Latitude, Longitude, Current_Temperature_C, Cargo_Condition_Code,
     Risk_Classification, Delay_Probability, Port_Congestion_Level, Route_Risk_Index.
@@ -171,7 +171,7 @@ def search_compliance_sop(query: str) -> str:
 # ==========================================
 if __name__ == "__main__":
     print("\n--- Testing Tool 1: SQL Telemetry View ---")
-    print(query_telemetry_db.invoke("SELECT TOP 2 Latitude, Longitude, Current_Temperature_C FROM FDE_VIEWS.VW_ACTIVE_FLEET"))
+    print(query_telemetry_db.invoke("SELECT TOP 2 Latitude, Longitude, Current_Temperature_C FROM cold_chain.VW_ACTIVE_FLEET"))
     
     print("\n--- Testing Tool 2: Live Corridor API ---")
     print(fetch_corridor_conditions.invoke({"latitude": 33.77, "longitude": -118.19}))

@@ -27,19 +27,6 @@ PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
 if not PINECONE_API_KEY:
     raise ValueError("Missing PINECONE_API_KEY in .env")
 
-# Set up clean production data cache path
-cache_dir = project_root / "data" / "cache"
-cache_dir.mkdir(parents=True, exist_ok=True)
-HASH_CACHE_FILE = cache_dir / "ingestion_hash_cache.json"
-
-hash_cache = {}
-if HASH_CACHE_FILE.exists():
-    try:
-        with open(HASH_CACHE_FILE, "r") as f:
-            hash_cache = json.load(f)
-    except Exception:
-        hash_cache = {}
-
 # ==========================================
 # 2. DYNAMIC ENVIRONMENT ROUTING
 # ==========================================
@@ -48,7 +35,7 @@ EMBEDDINGS_MODEL_SETTING = os.getenv("Embeddings_model", "LOCAL").strip().upper(
 if EMBEDDINGS_MODEL_SETTING == "OPENAI":
     print("🤖 Mode: Utilizing Cloud OpenAI Embeddings (1536 Dim)...")
     embeddings = OpenAIEmbeddings()
-    INDEX_NAME = "fde-sop-index-openai"  # Isolated OpenAI Index
+    INDEX_NAME = "cold-chain-sop-openai"  # Isolated OpenAI Index
     TARGET_DIMENSION = 1536
 else:
     # Read the explicit model identifier casing string from the .env parameters
@@ -60,7 +47,7 @@ else:
         model_name=local_model_target,   # Passes parameter dynamically
         model_kwargs={'device': 'cpu'}
     )
-    INDEX_NAME = "fde-sop-index-local"   # Isolated Local Model Index
+    INDEX_NAME = "cold-chain-sop-local"   # Isolated Local Model Index
     TARGET_DIMENSION = 1024              # Standard width for BGE-M3
 
 # ==========================================
@@ -71,15 +58,13 @@ pc = Pinecone(api_key=PINECONE_API_KEY)
 
 existing_indexes = pc.list_indexes().names()
 
-# Self-healing verification in case an index was created with a wrong legacy dimension
-if INDEX_NAME in existing_indexes:
-    desc = pc.describe_index(INDEX_NAME)
-    if desc.dimension != TARGET_DIMENSION:
-        print(f"⚠️ Fixing tracking: Purging mismatched {desc.dimension} dim index...")
-        pc.delete_index(INDEX_NAME)
-        existing_indexes = [name for name in existing_indexes if name != INDEX_NAME]
+index_created = INDEX_NAME not in existing_indexes
+if not index_created:
+    dimension = pc.describe_index(INDEX_NAME).dimension
+    if dimension != TARGET_DIMENSION:
+        raise ValueError(f"{INDEX_NAME} has dimension {dimension}, expected {TARGET_DIMENSION}")
 
-if INDEX_NAME not in existing_indexes:
+if index_created:
     print(f"Creating isolated target index: {INDEX_NAME} ({TARGET_DIMENSION} Dim)...")
     pc.create_index(
         name=INDEX_NAME,
@@ -90,6 +75,19 @@ if INDEX_NAME not in existing_indexes:
 
 index_client = pc.Index(INDEX_NAME)
 vector_store = PineconeVectorStore(index_name=INDEX_NAME, embedding=embeddings)
+
+cache_dir = project_root / "data" / "cache"
+cache_dir.mkdir(parents=True, exist_ok=True)
+hash_cache_file = cache_dir / f"ingestion-{INDEX_NAME}.json"
+
+hash_cache = {}
+if not index_created and hash_cache_file.exists():
+    try:
+        cached_hashes = json.loads(hash_cache_file.read_text(encoding="utf-8"))
+        if isinstance(cached_hashes, dict):
+            hash_cache = cached_hashes
+    except (OSError, ValueError):
+        pass
 
 # ==========================================
 # 4. ROBUST POLYMORPHIC PARSER
@@ -167,8 +165,8 @@ for pattern in target_patterns:
 
 print(f"Found {len(current_files)} policy file(s) in {policy_dir}...")
 
-updated_cache = {}
-cache_modified = False
+updated_cache = hash_cache.copy()
+failed_files = []
 
 cached_filenames = set(hash_cache.keys())
 current_filenames = set(current_files.keys())
@@ -178,32 +176,27 @@ for deleted_file in deleted_files:
     print(f"🗑️ Detected deleted file: {deleted_file}. Purging from Pinecone...")
     try:
         index_client.delete(filter={"source_file": {"$eq": deleted_file}})
-        cache_modified = True
+        updated_cache.pop(deleted_file)
     except Exception as e:
+        failed_files.append(deleted_file)
         print(f"  ❌ Failed to purge {deleted_file}: {e}")
 
 for file_name, file_path in current_files.items():
     file_bytes = file_path.read_bytes()
     file_hash = hashlib.md5(file_bytes).hexdigest()
-    updated_cache[file_name] = file_hash
-    
+
     if hash_cache.get(file_name) == file_hash:
         print(f"✨ Skipped (Unchanged): {file_name}")
         continue
         
     print(f"🔄 Processing updates: {file_name}...")
-    cache_modified = True
     
     try:
-        try:
-            index_client.delete(filter={"source_file": {"$eq": file_name}})
-        except Exception:
-            pass 
-        
         chunks = parse_and_chunk_document(file_path)
         if not chunks:
-            print(f"  ⚠️ No valid text chunks extracted from {file_name}.")
-            continue
+            raise ValueError("No valid text chunks extracted")
+        if file_name in hash_cache:
+            index_client.delete(filter={"source_file": {"$eq": file_name}})
             
         explicit_ids = []
         for idx, chunk in enumerate(chunks):
@@ -220,17 +213,20 @@ for file_name, file_path in current_files.items():
             batch_docs = chunks[i : i + batch_size]
             batch_ids = explicit_ids[i : i + batch_size]
             vector_store.add_documents(documents=batch_docs, ids=batch_ids)
-            
+        updated_cache[file_name] = file_hash
+
     except Exception as e:
+        failed_files.append(file_name)
         print(f"❌ Error during ingestion of {file_name}: {e}")
-        updated_cache.pop(file_name, None)
 
 # ==========================================
 # 6. SYNC HASH CACHE
 # ==========================================
-if cache_modified:
-    with open(HASH_CACHE_FILE, "w") as f:
-        json.dump(updated_cache, f, indent=4)
-    print("✅ Ingestion & cache update complete.")
-else:
-    print("🌴 Index is already up-to-date.")
+if index_created or updated_cache != hash_cache:
+    temporary_cache = hash_cache_file.with_suffix(".tmp")
+    temporary_cache.write_text(json.dumps(updated_cache, indent=4), encoding="utf-8")
+    temporary_cache.replace(hash_cache_file)
+
+if failed_files:
+    raise SystemExit(f"SOP indexing failed for: {', '.join(failed_files)}")
+print(f"SOP index ready: {INDEX_NAME}")

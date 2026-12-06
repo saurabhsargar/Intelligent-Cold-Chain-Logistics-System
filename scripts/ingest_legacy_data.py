@@ -5,9 +5,7 @@ import os
 from sqlalchemy import create_engine
 from dotenv import load_dotenv
 
-# __file__ is 'experiment/phase-0/ingest_legacy_data.py'
-script_dir = Path(__file__).resolve().parent # points to experiment/phase-0
-project_root = script_dir.parents[0] # climbs up 1 levels to project root
+project_root = Path(__file__).resolve().parent.parent
 
 load_dotenv(project_root / ".env")
 
@@ -22,7 +20,7 @@ db_password = os.getenv("SQL_ADMIN_PASSWORD")
 print(f"Loading CSV from {data_path}...")
 df = pd.read_csv(data_path)
 
-# 2. Map clean columns to a messy 2000s legacy enterprise schema
+# 2. Map source fields to the fleet table's legacy column names
 legacy_mapping = {
     'timestamp': 'TS_UTC',
     'vehicle_gps_latitude': 'V_LAT',
@@ -38,7 +36,7 @@ legacy_mapping = {
 # Keep only the columns we mapped for this demo and rename them
 df_legacy = df[list(legacy_mapping.keys())].rename(columns=legacy_mapping)
 
-# Add a fake ingestion flag to make it look like an automated legacy system
+# Set the ingestion flag on each imported row
 df_legacy['SYS_INGEST_FLAG'] = 'Y'
 
 # 3. Connect to Docker MSSQL Server
@@ -58,7 +56,7 @@ params = urllib.parse.quote_plus(connection_string)
 
 engine = create_engine(f"mssql+pyodbc:///?odbc_connect={params}")
 
-# 4. Ingest data into the messy table name
+# 4. Load the historical fleet table
 table_name = 'TBL_SC_FLEET_HIST_RAW'
 print(f"Ingesting into {table_name}. This may take a minute...")
 df_legacy.to_sql(table_name, engine, if_exists='replace', index=False, schema='dbo')

@@ -21,15 +21,15 @@ if str(project_root) not in sys.path:
 
 load_dotenv(project_root / ".env")
 
-# Import the compiled graph and tools list dynamically
-from src.orchestrator import fde_agent
+# Import the dispatch agent graph.
+from src.orchestrator import dispatch_agent
 
 # ==========================================
 # 2. SQL CREDENTIALS MAPPING FROM .ENV
 # ==========================================
 db_host = os.getenv("SQL_SERVER_HOST", "localhost")
 db_port = os.getenv("SQL_SERVER_PORT", "1433")
-db_user = os.getenv("SQL_AGENT_USER", "USR_FDE_RO")
+db_user = os.getenv("SQL_AGENT_USER", "cold_chain_agent")
 db_password = os.getenv("SQL_AGENT_PASSWORD")
 
 # Engine for the Agent to write logs using its standard credentials
@@ -52,7 +52,7 @@ def write_audit_log(session_id, node_name, tool_name, content):
     try:
         with log_engine.connect() as conn:
             conn.execute(text("""
-                INSERT INTO FDE_VIEWS.AgentAuditLog (SessionID, NodeExecuted, ToolName, Content)
+                INSERT INTO cold_chain.AgentAuditLog (SessionID, NodeExecuted, ToolName, Content)
                 VALUES (:session_id, :node_name, :tool_name, :content)
             """), {
                 "session_id": session_id,
@@ -68,7 +68,7 @@ def write_audit_log(session_id, node_name, tool_name, content):
 # 3. PAGE CONFIGURATION & ENTERPRISE THEME
 # ==========================================
 st.set_page_config(
-    page_title="FDE Supply Chain Dispatch Console",
+    page_title="Cold Chain Dispatch Console",
     page_icon="🧊",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -97,17 +97,16 @@ thread_config = {"configurable": {"thread_id": st.session_state.thread_id}}
 # 5. SIDEBAR NAVIGATION & METADATA
 # ==========================================
 with st.sidebar:
-    st.image(str(script_dir / "image_L25X5q.png") if (script_dir / "image_L25X5q.png").exists() else "https://cdn-icons-png.flaticon.com/512/2830/2830305.png", width=65)
-    st.title("FDE Command Center")
+    st.title("Cold Chain Dispatch")
     
     app_mode = st.radio("System Mode", ["🧊 Dispatch Console", "🛡️ Security & Audit Logs"])
     
     st.markdown("---")
     st.caption(f"Session Token: `{st.session_state.thread_id[:8]}...`")
-    st.markdown(f"**Reasoning Architecture:** `{os.getenv('Agent_llm', 'DEEPSEEK')}`")
+    st.markdown(f"**Model:** `{os.getenv('Agent_llm', 'DEEPSEEK')}`")
     
     st.markdown("---")
-    if st.button("🗑️ Purge Dispatch Workspace Session", use_container_width=True):
+    if st.button("🗑️ Start new conversation", use_container_width=True):
         st.session_state.ui_messages = []
         st.session_state.thread_id = str(uuid.uuid4())
         st.rerun()
@@ -120,15 +119,15 @@ if app_mode == "🧊 Dispatch Console":
     # ------------------------------------------
     # TAB 1: CHAT UI & AGENT EXECUTION
     # ------------------------------------------
-    st.title("Cold-Chain Incident Control Dashboard")
-    st.caption("Production Data Engineering Pipeline • Real-Time Decision Optimization Platform")
+    st.title("Cold Chain Dispatch Console")
+    st.caption("Historical fleet telemetry, current weather, and operating procedures")
 
     for entry in st.session_state.ui_messages:
         with st.chat_message(entry["role"], avatar="👤" if entry["role"] == "user" else "🤖"):
             if "traces" in entry:
                 for trace in entry["traces"]:
                     if trace["type"] == "tool_input":
-                        st.markdown(f"**⚡ Intent Recognized:** `{trace['name']}`")
+                        st.markdown(f"**⚡ Tool requested** `{trace['name']}`")
                         with st.expander(f"📥 View Generated Input ({trace['name']})", expanded=False):
                             st.json(trace["args"])
                     elif trace["type"] == "tool_output":
@@ -146,8 +145,8 @@ if app_mode == "🧊 Dispatch Console":
             final_response = ""
             current_traces = [] 
             
-            with st.status("🧠 Initializing Core Reasoner Node...", expanded=True) as status:
-                events = fde_agent.stream(
+            with st.status("🧠 Reviewing your question...", expanded=True) as status:
+                events = dispatch_agent.stream(
                     {"messages": [HumanMessage(content=user_input)]}, 
                     config=thread_config,
                     stream_mode="updates"
@@ -161,9 +160,9 @@ if app_mode == "🧊 Dispatch Console":
                             
                             # A. Intercept Tool Call Requests (Inputs)
                             if hasattr(latest_msg, "tool_calls") and latest_msg.tool_calls:
-                                status.update(label="🧠 Agent generated tool parameters...")
+                                status.update(label="🧠 Preparing a tool call...")
                                 for tool_call in latest_msg.tool_calls:
-                                    st.markdown(f"**⚡ Intent Recognized:** `{tool_call['name']}`")
+                                    st.markdown(f"**⚡ Tool requested** `{tool_call['name']}`")
                                     with st.expander(f"📥 View Generated Input ({tool_call['name']})", expanded=False):
                                         st.json(tool_call['args'])
                                     
@@ -183,7 +182,7 @@ if app_mode == "🧊 Dispatch Console":
                             # B. Intercept Final Generation
                             if latest_msg.content:
                                 final_response = latest_msg.content
-                                status.update(label="📝 Generating Operational Resolution Report...")
+                                status.update(label="📝 Preparing the response...")
                                 
                                 write_audit_log(
                                     session_id=st.session_state.thread_id,
@@ -193,7 +192,7 @@ if app_mode == "🧊 Dispatch Console":
                                 )
                                 
                         elif node_name == "tools":
-                            status.update(label="🔧 Executing Enterprise Subsystem Tools...")
+                            status.update(label="🔧 Retrieving data...")
                             for msg in node_state.get("messages", []):
                                 if isinstance(msg, ToolMessage):
                                     with st.expander(f"📤 View Raw Output ({msg.name})", expanded=False):
@@ -212,7 +211,7 @@ if app_mode == "🧊 Dispatch Console":
                                         content=msg.content
                                     )
                 
-                status.update(label="Incident Matrix Evaluation Complete", state="complete", expanded=False)
+                status.update(label="Dispatch review complete", state="complete", expanded=False)
                 
             if final_response:
                 st.markdown(final_response)
@@ -222,7 +221,7 @@ if app_mode == "🧊 Dispatch Console":
                     "traces": current_traces
                 })
             else:
-                error_fallback = "⚠️ Execution Timeout: System engine encountered an unresolved processing edge case."
+                error_fallback = "⚠️ The dispatch agent returned no response."
                 st.error(error_fallback)
 
 
@@ -230,10 +229,9 @@ elif app_mode == "🛡️ Security & Audit Logs":
     # ------------------------------------------
     # TAB 2: AUDIT LOG VIEWER (REQUIRES ADMIN CREDENTIALS FROM .ENV OR INPUT)
     # ------------------------------------------
-    st.title("🛡️ Enterprise Agent Audit Trail")
-    st.caption("Secure database inspection of FDE_VIEWS.AgentAuditLog")
+    st.title("🛡️ Dispatch Audit Log")
     
-    st.markdown("### Database Authorization Gate")
+    st.markdown("### Administrator sign-in")
     st.markdown("Enter high-privilege administrative credentials (defined in `.env` as `SQL_ADMIN_USER`) to query audit logs.")
     
     with st.form("admin_auth_form"):
@@ -266,7 +264,7 @@ elif app_mode == "🛡️ Security & Audit Logs":
                 with admin_engine.connect() as conn:
                     query = """
                         SELECT LogID, Timestamp, SessionID, NodeExecuted, ToolName, Content 
-                        FROM FDE_VIEWS.AgentAuditLog 
+                        FROM cold_chain.AgentAuditLog
                         ORDER BY Timestamp DESC
                     """
                     df = pd.read_sql(query, conn)

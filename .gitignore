@@ -1,6 +1,12 @@
 .env
-instructions.md
-__Pycache__/
+.env.*
+.envrc
+*.key
+*.pem
+*.p12
+*.pfx
 venv/
 .venv/
-Scripts.sql
+data/cache/ingestion-*.json
+data/cache/ingestion-*.tmp
+__pycache__/
