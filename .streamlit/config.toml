@@ -1,0 +1,28 @@
+[server]
+enableStaticServing = true
+
+[client]
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#087E80"
+backgroundColor = "#F3F6FA"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#172C40"
+linkColor = "#086E77"
+codeBackgroundColor = "#E9F1F6"
+borderColor = "#D6E1E9"
+dataframeHeaderBackgroundColor = "#E9F0F5"
+baseRadius = "0.625rem"
+buttonRadius = "0.625rem"
+showSidebarBorder = false
+showWidgetBorder = true
+font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#11283C"
+secondaryBackgroundColor = "#19364C"
+textColor = "#EAF2F7"
+primaryColor = "#79DDD1"
+borderColor = "#33516A"

@@ -3,6 +3,7 @@ import sys
 import uuid
 import json
 import urllib
+from html import escape
 from pathlib import Path
 from dotenv import load_dotenv
 import streamlit as st
@@ -22,7 +23,7 @@ if str(project_root) not in sys.path:
 load_dotenv(project_root / ".env")
 
 # Import the dispatch agent graph.
-from src.orchestrator import dispatch_agent
+from src.orchestrator import AGENT_LLM_SETTING, dispatch_agent
 
 # ==========================================
 # 2. SQL CREDENTIALS MAPPING FROM .ENV
@@ -64,232 +65,316 @@ def write_audit_log(session_id, node_name, tool_name, content):
     except Exception as e:
         print(f"Audit Log Failed (Silent): {e}")
 
-# ==========================================
-# 3. PAGE CONFIGURATION & ENTERPRISE THEME
-# ==========================================
-st.set_page_config(
-    page_title="Cold Chain Dispatch Console",
-    page_icon="🧊",
-    layout="wide",
-    initial_sidebar_state="expanded"
+DISPATCH = "Dispatch Console"
+AUDIT = "Audit Log"
+ASSISTANT_ICON = ":material/support_agent:"
+STARTER_QUESTIONS = (
+    (
+        "Fleet telemetry",
+        "Review a historical reading near Los Angeles.",
+        ":material/local_shipping:",
+        "Use fleet telemetry to find a historical reading between latitude 33.7 and 33.9 "
+        "and longitude -118.2 and -118.0. Summarize its recorded time, cargo temperature, "
+        "risk classification, and delay probability.",
+    ),
+    (
+        "Corridor weather",
+        "Check conditions near the Port of Long Beach.",
+        ":material/cloud:",
+        "Use the corridor weather tool to check current conditions near the Port of Long Beach "
+        "at latitude 33.75 and longitude -118.22. Report the external temperature, wind speed, "
+        "and when the weather was checked.",
+    ),
+    (
+        "SOP guidance",
+        "Look up the temperature rules for fresh perishables.",
+        ":material/fact_check:",
+        "Search the cold-chain SOP for the temperature limits for fresh perishables "
+        "and the required actions when the upper limit is exceeded. Cite the policy.",
+    ),
 )
 
-st.markdown("""
-<style>
-    .stApp { background-color: #0B0E14; color: #E2E8F0; }
-    div[data-testid="stSidebar"] { background-color: #111622; border-right: 1px solid #1E293B; }
-    .stMarkdown code { background-color: #1E293B !important; color: #38BDF8 !important; }
-</style>
-""", unsafe_allow_html=True)
 
-# ==========================================
-# 4. MULTI-USER STATE & THREAD MANAGEMENT
-# ==========================================
+def reset_conversation():
+    st.session_state.ui_messages = []
+    st.session_state.thread_id = str(uuid.uuid4())
+
+
+def queue_starter(prompt):
+    st.session_state.starter_prompt = prompt
+
+
+def render_sidebar():
+    with st.sidebar:
+        st.html("""
+            <div class="dispatch-brand">
+                <span class="dispatch-mark" aria-hidden="true">❄</span>
+                <div><strong>Cold Chain</strong><span>Dispatch Console</span></div>
+            </div>
+        """)
+        mode = st.radio(
+            "Workspace",
+            (DISPATCH, AUDIT),
+            label_visibility="collapsed",
+            key="workspace",
+        )
+        st.button(
+            "New conversation",
+            icon=":material/add:",
+            width="stretch",
+            on_click=reset_conversation,
+            key="new_conversation",
+        )
+        with st.container(key="session_details"):
+            model = escape(AGENT_LLM_SETTING)
+            session = escape(st.session_state.thread_id[:8])
+            st.html(f"""
+                <dl class="dispatch-session">
+                    <div><dt>Model</dt><dd>{model}</dd></div>
+                    <div><dt>Session</dt><dd><code>{session}</code></dd></div>
+                </dl>
+            """)
+    return mode
+
+
+def render_heading(title, description):
+    st.html(f"""
+        <header class="dispatch-heading">
+            <h1>{title}</h1>
+            <p>{description}</p>
+        </header>
+    """)
+
+
+def render_welcome():
+    st.html("""
+        <section class="dispatch-hero" aria-labelledby="dispatch-hero-title">
+            <div class="dispatch-hero-copy">
+                <h2 id="dispatch-hero-title">Investigate a cold&#8209;chain incident</h2>
+                <p>Start with a location, a temperature reading, or a question about an operating procedure.</p>
+            </div>
+        </section>
+    """)
+    with st.container(key="starter_questions"):
+        st.markdown("### Start with a question")
+        for index, (column, question) in enumerate(zip(st.columns(3), STARTER_QUESTIONS)):
+            title, description, icon, prompt = question
+            with column:
+                st.button(
+                    f"**{title}**\n\n{description}",
+                    key=f"starter_{index}",
+                    icon=icon,
+                    width="stretch",
+                    on_click=queue_starter,
+                    args=(prompt,),
+                )
+
+
+def render_trace(trace):
+    if trace["type"] == "tool_input":
+        st.json(trace["args"])
+    else:
+        st.code(trace["content"], language="text")
+
+
+def render_tool_activity(traces):
+    if not traces:
+        return
+
+    requests = [trace for trace in traces if trace["type"] == "tool_input"]
+    results = [trace for trace in traces if trace["type"] == "tool_output"]
+    with st.expander(f"Tool activity · {len(traces)} events", icon=":material/receipt_long:"):
+        for tab, entries in zip(st.tabs(["Requests", "Results"]), (requests, results)):
+            with tab:
+                if not entries:
+                    st.caption("No events in this view.")
+                for trace in entries:
+                    st.markdown(f"**{trace['name']}**")
+                    render_trace(trace)
+
+
+def stream_dispatch(user_input):
+    final_response = ""
+    traces = []
+    thread_id = st.session_state.thread_id
+    thread_config = {"configurable": {"thread_id": thread_id}}
+    progress = st.empty()
+
+    with progress.status("Reviewing your question", expanded=False) as status:
+        events = dispatch_agent.stream(
+            {"messages": [HumanMessage(content=user_input)]},
+            config=thread_config,
+            stream_mode="updates",
+        )
+        for event in events:
+            for node_name, node_state in event.items():
+                if node_name == "reasoner":
+                    latest_msg = node_state["messages"][-1]
+                    for call in getattr(latest_msg, "tool_calls", []):
+                        status.update(label="Preparing a tool request")
+                        trace = {"type": "tool_input", "name": call["name"], "args": call["args"]}
+                        with st.expander(f"Request · {trace['name']}"):
+                            render_trace(trace)
+                        traces.append(trace)
+                        write_audit_log(thread_id, "reasoner", call["name"], json.dumps(call["args"]))
+
+                    if latest_msg.content:
+                        final_response = latest_msg.content
+                        status.update(label="Preparing the response")
+                        write_audit_log(thread_id, "reasoner_final", "LLM Text Synthesis", final_response)
+
+                elif node_name == "tools":
+                    status.update(label="Retrieving data")
+                    for msg in node_state.get("messages", []):
+                        if isinstance(msg, ToolMessage):
+                            trace = {"type": "tool_output", "name": msg.name, "content": msg.content}
+                            with st.expander(f"Result · {trace['name']}"):
+                                render_trace(trace)
+                            traces.append(trace)
+                            write_audit_log(thread_id, "tools", msg.name, msg.content)
+
+        if final_response:
+            status.update(label="Dispatch review complete", state="complete", expanded=False)
+        else:
+            status.update(label="Dispatch review incomplete", state="error", expanded=False)
+
+    if final_response:
+        progress.empty()
+        st.markdown(final_response)
+        render_tool_activity(traces)
+        st.session_state.ui_messages.append({
+            "role": "assistant", "content": final_response, "traces": traces,
+        })
+    else:
+        st.error("The dispatch agent returned no response.")
+
+
+def render_dispatch_page():
+    render_heading(DISPATCH, "Review fleet telemetry, corridor weather, and cold-chain procedures.")
+    typed_prompt = st.chat_input(
+        "Ask a dispatch question…",
+        key="dispatch_prompt",
+    )
+    starter_prompt = st.session_state.pop("starter_prompt", None)
+    user_input = typed_prompt or starter_prompt
+
+    if not st.session_state.ui_messages and not user_input:
+        render_welcome()
+
+    for entry in st.session_state.ui_messages:
+        avatar = ASSISTANT_ICON if entry["role"] == "assistant" else None
+        with st.chat_message(entry["role"], avatar=avatar):
+            st.markdown(entry["content"])
+            render_tool_activity(entry.get("traces", []))
+
+    if user_input:
+        st.session_state.ui_messages.append({"role": "user", "content": user_input})
+        with st.chat_message("user"):
+            st.markdown(user_input)
+        with st.chat_message("assistant", avatar=ASSISTANT_ICON):
+            stream_dispatch(user_input)
+
+
+def load_audit_records(username, password):
+    admin_params = urllib.parse.quote_plus(
+        "DRIVER={ODBC Driver 18 for SQL Server};"
+        f"SERVER={db_host},{db_port};"
+        "DATABASE=master;"
+        f"UID={username};"
+        f"PWD={password};"
+        "Encrypt=no;"
+        "TrustServerCertificate=yes;"
+    )
+    admin_engine = create_engine(f"mssql+pyodbc:///?odbc_connect={admin_params}")
+    try:
+        with admin_engine.connect() as conn:
+            return pd.read_sql("""
+                SELECT LogID, Timestamp, SessionID, NodeExecuted, ToolName, Content
+                FROM cold_chain.AgentAuditLog
+                ORDER BY Timestamp DESC
+            """, conn)
+    finally:
+        admin_engine.dispose()
+
+
+def render_audit_records(records):
+    if records.empty:
+        st.info("No audit records yet. Submit a question in the Dispatch Console.")
+        return
+
+    latest = records["Timestamp"].iloc[0]
+    latest_label = latest.strftime("%d %b %Y · %H:%M") if pd.notna(latest) else "—"
+    with st.container(key="audit_summary"):
+        events, sessions, last_event = st.columns((1, 1, 1.65))
+        events.metric("Events", f"{len(records):,}")
+        sessions.metric("Sessions", f"{records['SessionID'].nunique():,}")
+        last_event.metric("Latest event", latest_label)
+
+    st.markdown("### Recorded activity")
+    st.dataframe(
+        records,
+        column_config={
+            "LogID": st.column_config.NumberColumn("ID", format="%d"),
+            "Timestamp": st.column_config.DatetimeColumn("Recorded at", format="DD MMM YYYY, HH:mm"),
+            "SessionID": "Session",
+            "NodeExecuted": "Graph node",
+            "ToolName": "Tool or action",
+            "Content": "Payload",
+        },
+        hide_index=True,
+        width="stretch",
+        height=560,
+    )
+
+
+def render_audit_page():
+    render_heading("Dispatch Audit Log", "Review tool requests, returned data, and assistant responses.")
+
+    with st.container(key="audit_sign_in"):
+        with st.form("admin_auth_form"):
+            st.markdown("### Administrator sign-in")
+            st.caption("Enter your SQL administrator credentials to load the audit log.")
+            user_column, password_column = st.columns(2)
+            with user_column:
+                username = st.text_input("Admin username", value=os.getenv("SQL_ADMIN_USER", ""))
+            with password_column:
+                password = st.text_input("Admin password", type="password")
+            submitted = st.form_submit_button(
+                "Load audit log", type="primary", icon=":material/lock_open:",
+            )
+
+    if not submitted:
+        return
+
+    if username != os.getenv("SQL_ADMIN_USER") or password != os.getenv("SQL_ADMIN_PASSWORD"):
+        st.error("Invalid administrator credentials.")
+        return
+
+    try:
+        records = load_audit_records(username, password)
+    except Exception as error:
+        st.error(f"Database query failed: {error}")
+        return
+
+    st.success("Administrator access verified.")
+    render_audit_records(records)
+
+
+st.set_page_config(
+    page_title="Cold Chain Dispatch Console",
+    page_icon=":material/ac_unit:",
+    layout="wide",
+    initial_sidebar_state="auto",
+)
+st.html(script_dir / "ui.css")
+
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
 if "ui_messages" not in st.session_state:
     st.session_state.ui_messages = []
 
-thread_config = {"configurable": {"thread_id": st.session_state.thread_id}}
-
-# ==========================================
-# 5. SIDEBAR NAVIGATION & METADATA
-# ==========================================
-with st.sidebar:
-    st.title("Cold Chain Dispatch")
-    
-    app_mode = st.radio("System Mode", ["🧊 Dispatch Console", "🛡️ Security & Audit Logs"])
-    
-    st.markdown("---")
-    st.caption(f"Session Token: `{st.session_state.thread_id[:8]}...`")
-    st.markdown(f"**Model:** `{os.getenv('Agent_llm', 'DEEPSEEK')}`")
-    
-    st.markdown("---")
-    if st.button("🗑️ Start new conversation", use_container_width=True):
-        st.session_state.ui_messages = []
-        st.session_state.thread_id = str(uuid.uuid4())
-        st.rerun()
-
-# ==========================================
-# 6. VIEW ROUTING (DISPATCH VS AUDIT)
-# ==========================================
-
-if app_mode == "🧊 Dispatch Console":
-    # ------------------------------------------
-    # TAB 1: CHAT UI & AGENT EXECUTION
-    # ------------------------------------------
-    st.title("Cold Chain Dispatch Console")
-    st.caption("Historical fleet telemetry, current weather, and operating procedures")
-
-    for entry in st.session_state.ui_messages:
-        with st.chat_message(entry["role"], avatar="👤" if entry["role"] == "user" else "🤖"):
-            if "traces" in entry:
-                for trace in entry["traces"]:
-                    if trace["type"] == "tool_input":
-                        st.markdown(f"**⚡ Tool requested** `{trace['name']}`")
-                        with st.expander(f"📥 View Generated Input ({trace['name']})", expanded=False):
-                            st.json(trace["args"])
-                    elif trace["type"] == "tool_output":
-                        with st.expander(f"📤 View Raw Output ({trace['name']})", expanded=False):
-                            st.code(trace["content"], language="text")
-            st.markdown(entry["content"])
-
-    if user_input := st.chat_input("Query fleet telemetry, corridor updates, or compliance thresholds..."):
-        
-        st.session_state.ui_messages.append({"role": "user", "content": user_input})
-        with st.chat_message("user", avatar="👤"):
-            st.markdown(user_input)
-
-        with st.chat_message("assistant", avatar="🤖"):
-            final_response = ""
-            current_traces = [] 
-            
-            with st.status("🧠 Reviewing your question...", expanded=True) as status:
-                events = dispatch_agent.stream(
-                    {"messages": [HumanMessage(content=user_input)]}, 
-                    config=thread_config,
-                    stream_mode="updates"
-                )
-                
-                for event in events:
-                    for node_name, node_state in event.items():
-                        
-                        if node_name == "reasoner":
-                            latest_msg = node_state["messages"][-1]
-                            
-                            # A. Intercept Tool Call Requests (Inputs)
-                            if hasattr(latest_msg, "tool_calls") and latest_msg.tool_calls:
-                                status.update(label="🧠 Preparing a tool call...")
-                                for tool_call in latest_msg.tool_calls:
-                                    st.markdown(f"**⚡ Tool requested** `{tool_call['name']}`")
-                                    with st.expander(f"📥 View Generated Input ({tool_call['name']})", expanded=False):
-                                        st.json(tool_call['args'])
-                                    
-                                    current_traces.append({
-                                        "type": "tool_input",
-                                        "name": tool_call['name'],
-                                        "args": tool_call['args']
-                                    })
-                                    
-                                    write_audit_log(
-                                        session_id=st.session_state.thread_id,
-                                        node_name="reasoner",
-                                        tool_name=tool_call['name'],
-                                        content=json.dumps(tool_call['args'])
-                                    )
-                            
-                            # B. Intercept Final Generation
-                            if latest_msg.content:
-                                final_response = latest_msg.content
-                                status.update(label="📝 Preparing the response...")
-                                
-                                write_audit_log(
-                                    session_id=st.session_state.thread_id,
-                                    node_name="reasoner_final",
-                                    tool_name="LLM Text Synthesis",
-                                    content=final_response
-                                )
-                                
-                        elif node_name == "tools":
-                            status.update(label="🔧 Retrieving data...")
-                            for msg in node_state.get("messages", []):
-                                if isinstance(msg, ToolMessage):
-                                    with st.expander(f"📤 View Raw Output ({msg.name})", expanded=False):
-                                        st.code(msg.content, language="text")
-                                        
-                                    current_traces.append({
-                                        "type": "tool_output",
-                                        "name": msg.name,
-                                        "content": msg.content
-                                    })
-                                    
-                                    write_audit_log(
-                                        session_id=st.session_state.thread_id,
-                                        node_name="tools",
-                                        tool_name=msg.name,
-                                        content=msg.content
-                                    )
-                
-                status.update(label="Dispatch review complete", state="complete", expanded=False)
-                
-            if final_response:
-                st.markdown(final_response)
-                st.session_state.ui_messages.append({
-                    "role": "assistant",
-                    "content": final_response,
-                    "traces": current_traces
-                })
-            else:
-                error_fallback = "⚠️ The dispatch agent returned no response."
-                st.error(error_fallback)
-
-
-elif app_mode == "🛡️ Security & Audit Logs":
-    # ------------------------------------------
-    # TAB 2: AUDIT LOG VIEWER (REQUIRES ADMIN CREDENTIALS FROM .ENV OR INPUT)
-    # ------------------------------------------
-    st.title("🛡️ Dispatch Audit Log")
-    
-    st.markdown("### Administrator sign-in")
-    st.markdown("Enter high-privilege administrative credentials (defined in `.env` as `SQL_ADMIN_USER`) to query audit logs.")
-    
-    with st.form("admin_auth_form"):
-        col1, col2 = st.columns(2)
-        with col1:
-            input_user = st.text_input("Admin Username", value=os.getenv("SQL_ADMIN_USER", ""))
-        with col2:
-            input_pass = st.text_input("Admin Password", type="password", value="")
-            
-        submit_admin = st.form_submit_button("Authenticate & Load Logs", use_container_width=True)
-
-    if submit_admin:
-        expected_admin_user = os.getenv("SQL_ADMIN_USER")
-        expected_admin_pass = os.getenv("SQL_ADMIN_PASSWORD")
-        
-        if input_user == expected_admin_user and input_pass == expected_admin_pass:
-            try:
-                # Build an isolated admin connection string for viewing data
-                admin_params = urllib.parse.quote_plus(
-                    "DRIVER={ODBC Driver 18 for SQL Server};"
-                    f"SERVER={db_host},{db_port};"
-                    "DATABASE=master;"
-                    f"UID={input_user};"
-                    f"PWD={input_pass};"
-                    "Encrypt=no;"
-                    "TrustServerCertificate=yes;"
-                )
-                admin_engine = create_engine(f"mssql+pyodbc:///?odbc_connect={admin_params}")
-                
-                with admin_engine.connect() as conn:
-                    query = """
-                        SELECT LogID, Timestamp, SessionID, NodeExecuted, ToolName, Content 
-                        FROM cold_chain.AgentAuditLog
-                        ORDER BY Timestamp DESC
-                    """
-                    df = pd.read_sql(query, conn)
-                
-                st.success("✅ Authenticated successfully as Admin.")
-                
-                if not df.empty:
-                    st.dataframe(
-                        df,
-                        column_config={
-                            "LogID": st.column_config.NumberColumn("ID", format="%d"),
-                            "Timestamp": st.column_config.DatetimeColumn("Execution Time", format="DD/MM/YYYY-h:mm a"),
-                            "SessionID": "Session Token",
-                            "NodeExecuted": "Graph Node",
-                            "ToolName": "Tool Triggered",
-                            "Content": "Raw Payload Data"
-                        },
-                        hide_index=True,
-                        use_container_width=True,
-                        height=600
-                    )
-                else:
-                    st.info("No audit logs found in the database. Run a query in the Dispatch Console first.")
-                    
-            except Exception as e:
-                st.error(f"Database Query Failed: {e}")
-        else:
-            st.error("❌ Invalid Administrator Credentials.")
+if render_sidebar() == DISPATCH:
+    render_dispatch_page()
+else:
+    render_audit_page()

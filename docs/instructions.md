@@ -140,7 +140,7 @@ Run [ui.py](../src/ui.py) and open the local URL printed in the terminal.
 .\.venv\Scripts\python.exe -m streamlit run src/ui.py
 ~~~
 
-**Check the result.** In **Dispatch Console**, submit the sample question and expand the tool inputs and outputs. Then open **Security & Audit Logs** and sign in with your SQL administrator credentials. Confirm that the audit screen displays the events from the question.
+**Check the result.** In **Dispatch Console**, submit the sample question and open **Tool activity** to view the requests and results. Then open **Audit Log** and sign in with your SQL administrator credentials. Confirm that the audit screen displays the events from the question.
 
 On Linux, use `.venv/bin/python` in place of `.venv\Scripts\python.exe` and run from the repository root.
 

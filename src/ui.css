@@ -1,0 +1,357 @@
+/* Layout and brand */
+.stApp {
+    --dispatch-ink: #172c40;
+    --dispatch-muted: #52667a;
+    --dispatch-line: #d6e1e9;
+    --dispatch-navy: #11283c;
+    --dispatch-white: #fff;
+    --dispatch-teal: #087e80;
+}
+
+[data-testid="stHeader"] {
+    background: transparent;
+}
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 84rem;
+    padding: 4.45rem clamp(1.2rem, 4.3vw, 4rem) 2.25rem;
+}
+
+[data-testid="stSidebar"] {
+    min-width: 15.5rem;
+}
+
+[data-testid="stSidebarUserContent"] {
+    padding: 0.5rem 1.25rem 1.5rem;
+}
+
+.dispatch-brand {
+    display: flex;
+    gap: 0.8rem;
+    align-items: center;
+    padding: 0 0 1.05rem;
+    border-bottom: 1px solid #33516a;
+}
+
+.dispatch-mark {
+    display: grid;
+    flex: 0 0 2.55rem;
+    height: 2.55rem;
+    place-items: center;
+    border-radius: 0.7rem;
+    background: #a0eee3;
+    color: #103d50;
+    font: 1.45rem/1 "Segoe UI Symbol", sans-serif;
+}
+
+.dispatch-brand strong,
+.dispatch-brand div span {
+    display: block;
+}
+
+.dispatch-brand strong {
+    color: #f5fbff;
+    font-size: 1.17rem;
+    font-weight: 670;
+    line-height: 1.25;
+}
+
+.dispatch-brand div span {
+    color: #afc4d3;
+    font-size: 0.83rem;
+}
+
+.st-key-workspace [role="radiogroup"] {
+    gap: 0.32rem;
+}
+
+.st-key-workspace [role="radiogroup"] label {
+    width: 100%;
+    min-height: 2.6rem;
+    padding: 0.1rem 0.72rem;
+    border: 1px solid transparent;
+    border-radius: 0.6rem;
+    color: #c7d8e4;
+    transition: background 130ms ease, border-color 130ms ease;
+}
+
+.st-key-workspace [role="radiogroup"] label:hover {
+    background: #1b374d;
+}
+
+.st-key-workspace [role="radiogroup"] label:has(input:checked) {
+    border-color: #3d6476;
+    background: #214458;
+    color: #effbf9;
+}
+
+.st-key-workspace [role="radiogroup"] label:focus-within:has(input:focus-visible) {
+    outline: 2px solid #a0eee3;
+    outline-offset: 2px;
+}
+
+.st-key-workspace [role="radiogroup"] label p {
+    font-weight: 590;
+}
+
+.st-key-new_conversation button {
+    margin-top: 0.25rem;
+    justify-content: flex-start;
+    min-height: 2.65rem;
+    border-color: #426079;
+    background: transparent;
+    padding-inline: 0.78rem;
+}
+
+.st-key-new_conversation button:hover {
+    border-color: #8fe7dc;
+    background: #1b374d;
+}
+
+.dispatch-session {
+    margin: 0.65rem 0 0;
+    padding: 0.8rem 0 0;
+    border-top: 1px solid #33516a;
+    font-size: 0.82rem;
+}
+
+.dispatch-session div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin-top: 0.3rem;
+}
+
+.dispatch-session dt {
+    color: #afc4d3;
+}
+
+.dispatch-session dd {
+    margin: 0;
+    color: #eaf2f7;
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.dispatch-session code {
+    color: #a0eee3;
+    background: none;
+}
+
+/* Dispatch workspace */
+.dispatch-heading {
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid var(--dispatch-line);
+    margin-bottom: 0.3rem;
+}
+
+.dispatch-heading h1 {
+    margin: 0;
+    padding: 0;
+    color: var(--dispatch-ink);
+    font-size: clamp(1.85rem, 3.3vw, 2.85rem);
+    line-height: 1.12;
+    font-weight: 690;
+    letter-spacing: -0.045em;
+}
+
+.dispatch-heading p {
+    margin: 0.45rem 0 0;
+    color: var(--dispatch-muted);
+    font-size: 1rem;
+}
+
+.dispatch-hero {
+    position: relative;
+    display: flex;
+    align-items: center;
+    isolation: isolate;
+    min-height: clamp(13rem, 24vw, 18rem);
+    overflow: hidden;
+    border-radius: 1rem;
+    background: linear-gradient(125deg, #102a40, #19465a);
+}
+
+@media (min-width: 701px) {
+    .dispatch-hero {
+        background: #102a40;
+    }
+
+    .dispatch-hero::before {
+        position: absolute;
+        z-index: -1;
+        inset: 0 0 0 30%;
+        background:
+            linear-gradient(90deg, #102a40 0%, rgba(16, 42, 64, 0.9) 14%, rgba(20, 47, 68, 0.25) 53%, rgba(20, 47, 68, 0.08) 100%),
+            url("./app/static/cold-chain-dock.png") center 62% / cover no-repeat;
+        content: "";
+    }
+}
+
+.dispatch-hero-copy {
+    max-width: 37rem;
+    width: 55%;
+    padding: clamp(1.4rem, 4.4vw, 3.45rem);
+}
+
+.dispatch-hero h2 {
+    margin: 0;
+    padding: 0;
+    color: #f3faff;
+    font-size: clamp(1.7rem, 3.6vw, 3.05rem);
+    font-weight: 690;
+    line-height: 1.04;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+}
+
+.dispatch-hero p {
+    max-width: 27rem;
+    margin: 0.85rem 0 0;
+    color: #cce1ec;
+    line-height: 1.55;
+}
+
+.st-key-starter_questions h3,
+.st-key-audit_sign_in h3 {
+    color: var(--dispatch-ink);
+    font-size: 1.15rem;
+    padding: 0.25rem 0;
+}
+
+.st-key-starter_questions button {
+    height: 100%;
+    min-height: 7.25rem;
+    align-items: flex-start;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 1rem;
+    gap: 0.65rem;
+    border-color: var(--dispatch-line);
+    background: var(--dispatch-white);
+    box-shadow: 0 2px 5px #19374d08;
+    transition: border-color 130ms ease, background 130ms ease, box-shadow 130ms ease;
+}
+
+.st-key-starter_questions button:hover {
+    border-color: var(--dispatch-teal);
+    background: #f4fbfb;
+    box-shadow: 0 4px 12px #182d4211;
+}
+
+.st-key-starter_questions button [data-testid="stIconMaterial"] {
+    align-self: flex-start;
+    color: var(--dispatch-teal);
+    font-size: 1.35rem;
+    margin-top: 0.07rem;
+}
+
+.st-key-starter_questions button p {
+    color: var(--dispatch-muted);
+    font-size: 0.86rem;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.st-key-starter_questions button p:first-child {
+    margin-bottom: 0.2rem;
+    color: var(--dispatch-ink);
+    font-size: 0.98rem;
+}
+
+[data-testid="stChatMessage"] {
+    background: #fff;
+    border: 1px solid var(--dispatch-line);
+    border-radius: 0.9rem;
+    padding: 1.05rem;
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    background: #e9f1f6;
+}
+
+[data-testid="stChatMessage"] [data-testid="stExpander"] {
+    border-radius: 0.55rem;
+    background-color: #f8fbfd;
+}
+
+[data-testid="stBottom"] {
+    box-shadow: 0 -0.5rem 1.1rem #f3f6fa;
+}
+
+[data-testid="stChatInput"] {
+    border-radius: 0.8rem;
+    box-shadow: 0 4px 16px #122c4010;
+}
+
+/* Audit workspace */
+.st-key-audit_sign_in {
+    max-width: 49rem;
+}
+
+.st-key-audit_sign_in [data-testid="stForm"] {
+    border-color: var(--dispatch-line);
+    border-radius: 0.85rem;
+    background: var(--dispatch-white);
+    padding: 1.35rem;
+}
+
+.st-key-audit_sign_in [data-testid="stTextInput"] {
+    margin-top: 0.2rem;
+}
+
+.st-key-audit_summary [data-testid="stMetric"] {
+    height: 100%;
+    background: var(--dispatch-white);
+    border: 1px solid var(--dispatch-line);
+    border-radius: 0.75rem;
+    padding: 0.8rem 1rem;
+}
+
+.st-key-audit_summary [data-testid="stMetricValue"] {
+    font-size: clamp(1.1rem, 2.5vw, 1.65rem);
+    letter-spacing: -0.03em;
+}
+
+@media (max-width: 700px) {
+    [data-testid="stMainBlockContainer"] {
+        padding: 3.65rem 1rem 1.5rem;
+    }
+
+    .dispatch-hero {
+        min-height: 13rem;
+    }
+
+    .dispatch-hero-copy {
+        width: 100%;
+        max-width: 30rem;
+    }
+
+    .st-key-starter_questions [data-testid="stHorizontalBlock"],
+    .st-key-audit_sign_in [data-testid="stHorizontalBlock"],
+    .st-key-audit_summary [data-testid="stHorizontalBlock"] {
+        flex-direction: column;
+        gap: 0.55rem;
+    }
+
+    .st-key-starter_questions [data-testid="stColumn"],
+    .st-key-audit_sign_in [data-testid="stColumn"],
+    .st-key-audit_summary [data-testid="stColumn"] {
+        width: 100%;
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .st-key-starter_questions button {
+        min-height: 0;
+        padding: 0.8rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .st-key-starter_questions button,
+    .st-key-workspace [role="radiogroup"] label {
+        transition: none;
+    }
+}
